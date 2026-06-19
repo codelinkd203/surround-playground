@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Acoustic Field Lab — Surround Sound Playground</title>
+<style>
+  :root{
+    --bg:#08090b;
+    --panel:#111419;
+    --panel-2:#161a21;
+    --line: rgba(77,219,255,0.14);
+    --line-soft: rgba(255,255,255,0.06);
+    --cyan:#4ddbff;
+    --cyan-dim: rgba(77,219,255,0.35);
+    --amber:#ffb454;
+    --green:#5eff9e;
+    --red:#ff5d6c;
+    --text:#e6e9ee;
+    --muted:#647080;
+    --muted-2:#3a4250;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Consolas", "Menlo", monospace;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; background:var(--bg); }
+  body{
+    font-family: var(--mono);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(ellipse 80% 60% at 50% -10%, rgba(77,219,255,0.06), transparent 60%),
+      var(--bg);
+    min-height:100vh;
+  }
+  .shell{ max-width:1280px; margin:0 auto; padding:18px 18px 40px; }
+
+  /* ---------- Topbar ---------- */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:10px 4px 16px;
+    border-bottom:1px solid var(--line);
+    margin-bottom:16px;
+  }
+  .brand{ display:flex; align-items:center; gap:10px; letter-spacing:.12em; font-size:13px; font-weight:600;}
+  .brand-mark{
+    width:22px;height:22px; border-radius:50%;
+    border:1px solid var(--cyan);
+    display:inline-flex; align-items:center; justify-content:center;
+    color:var(--cyan); font-size:11px;
+    box-shadow:0 0 14px var(--cyan-dim) inset, 0 0 10px var(--cyan-dim);
+  }
+  .brand-sub{ color:var(--muted); font-size:10.5px; letter-spacing:.1em; margin-left:8px; font-weight:400; }
+  .status{ display:flex; align-items:center; gap:8px; font-size:11px; letter-spacing:.08em; color:var(--muted); }
+  .status .dot{ width:7px; height:7px; border-radius:50%; background:var(--muted-2); transition:all .25s; }
+  .status.live .dot{ background:var(--green); box-shadow:0 0 8px var(--green); }
+  .status.live{ color:var(--green); }
+
+  /* ---------- Layout ---------- */
+  .layout{ display:grid; grid-template-columns: 1.5fr 340px; gap:18px; align-items:start; }
+  @media (max-width: 900px){ .layout{ grid-template-columns: 1fr; } }
+
+  /* ---------- Stage ---------- */
+  .stage-wrap{
+    position:relative; background:var(--panel);
+    border:1px solid var(--line); border-radius:10px;
+    padding:14px; overflow:hidden;
+  }
+  .stage-head{
+    display:flex; justify-content:space-between; align-items:baseline;
+    padding:2px 6px 12px; font-size:10.5px; letter-spacing:.12em; color:var(--muted);
+  }
+  .stage-head b{ color:var(--text); font-weight:600; }
+  #stage{ display:block; width:100%; height:auto; touch-action:none; cursor:grab; }
+  #stage.dragging{ cursor:grabbing; }
+
+  .readout-bar{
+    display:grid; grid-template-columns:repeat(4,1fr); gap:1px;
+    margin-top:12px; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+    background:var(--line-soft);
+  }
+  .ro{ background:var(--panel-2); padding:9px 12px; }
+  .ro-label{ font-size:9px; letter-spacing:.12em; color:var(--muted); margin-bottom:4px;}
+  .ro-val{ font-size:15px; color:var(--cyan); font-weight:600; }
+  .ro-val.amber{ color:var(--amber); }
+
+  .start-overlay{
+    position:absolute; inset:0; margin:14px; border-radius:8px;
+    background:rgba(8,9,11,0.82); backdrop-filter:blur(3px);
+    border:1px solid var(--line);
+    color:var(--text); font-family:var(--mono); letter-spacing:.1em; font-size:13px;
+    display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center;
+    cursor:pointer; z-index:20; transition:opacity .35s, visibility .35s;
+  }
+  .start-overlay .glyph{
+    width:46px;height:46px;border-radius:50%;border:1px solid var(--cyan);
+    display:flex;align-items:center;justify-content:center;color:var(--cyan);font-size:16px;
+    box-shadow:0 0 22px var(--cyan-dim);
+  }
+  .start-overlay span.sub{ color:var(--muted); font-size:10.5px; }
+  .start-overlay.hidden{ opacity:0; visibility:hidden; pointer-events:none; }
+
+  /* ---------- Panel ---------- */
+  .panel{ display:flex; flex-direction:column; gap:12px; }
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:14px 14px 16px;
+  }
+  .card h3{
+    margin:0 0 12px; font-size:10.5px; letter-spacing:.16em; color:var(--cyan);
+    display:flex; align-items:center; gap:8px; font-weight:600;
+  }
+  .card h3::after{ content:""; flex:1; height:1px; background:var(--line); }
+
+  .field{ margin-bottom:12px; }
+  .field:last-child{ margin-bottom:0; }
+  .field-row{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+  .field label{ font-size:10.5px; letter-spacing:.06em; color:var(--muted); }
+  .field .val{ font-size:11px; color:var(--text); }
+
+  select, button{
+    font-family:var(--mono); color:var(--text); background:var(--panel-2);
+    border:1px solid var(--line); border-radius:6px; padding:7px 9px; font-size:12px;
+    width:100%; letter-spacing:.02em;
+  }
+  select{ appearance:none; cursor:pointer; }
+  select:focus, button:focus, input:focus{ outline:2px solid var(--cyan-dim); outline-offset:1px; }
+
+  input[type=range]{
+    -webkit-appearance:none; width:100%; height:3px; background:var(--muted-2);
+    border-radius:2px; outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:13px; height:13px; border-radius:50%;
+    background:var(--cyan); cursor:pointer; box-shadow:0 0 6px var(--cyan-dim);
+    margin-top:-1px;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:13px; height:13px; border-radius:50%; border:none;
+    background:var(--cyan); cursor:pointer;
+  }
+
+  .row2{ display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+
+  .toggle-row{ display:flex; align-items:center; justify-content:space-between; padding:7px 0; }
+  .toggle-row label{ font-size:11px; color:var(--text); letter-spacing:.02em; }
+  .switch{
+    width:34px; height:18px; border-radius:10px; background:var(--muted-2);
+    position:relative; cursor:pointer; flex-shrink:0; transition:background .2s; border:1px solid var(--line);
+  }
+  .switch::after{
+    content:""; position:absolute; top:2px; left:2px; width:12px; height:12px;
+    border-radius:50%; background:var(--muted); transition:all .2s;
+  }
+  .switch.on{ background:rgba(77,219,255,0.18); }
+  .switch.on::after{ left:18px; background:var(--cyan); box-shadow:0 0 6px var(--cyan-dim); }
+
+  .btn-row{ display:flex; gap:8px; }
+  .btn-primary{
+    background:rgba(77,219,255,0.1); border-color:var(--cyan-dim); color:var(--cyan);
+    cursor:pointer; font-weight:600; letter-spacing:.06em;
+  }
+  .btn-primary:hover{ background:rgba(77,219,255,0.18); }
+  .btn-ghost{ cursor:pointer; color:var(--muted); }
+  .btn-ghost:hover{ color:var(--text); border-color:var(--muted); }
+
+  .spectrum{ display:flex; align-items:flex-end; gap:2px; height:34px; margin-top:4px; }
+  .spectrum i{
+    flex:1; background:linear-gradient(to top, var(--cyan), transparent);
+    opacity:.55; border-radius:1px 1px 0 0; min-height:2px;
+  }
+
+  .legend{ display:flex; flex-wrap:wrap; gap:10px; font-size:9.5px; color:var(--muted); letter-spacing:.04em; margin-top:10px;}
+  .legend span{ display:inline-flex; align-items:center; gap:5px; }
+  .legend i{ width:8px;height:8px;border-radius:50%; display:inline-block; }
+
+  .footnote{ font-size:9.5px; color:var(--muted-2); text-align:center; margin-top:18px; letter-spacing:.04em; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="topbar">
+    <div class="brand"><span class="brand-mark">◎</span>ACOUSTIC FIELD LAB<span class="brand-sub">SPATIAL AUDIO PLAYGROUND</span></div>
+    <div class="status" id="ctxStatus"><span class="dot"></span><span id="statusText">ENGINE IDLE</span></div>
+  </div>
+
+  <div class="layout">
+
+    <!-- STAGE -->
+    <section class="stage-wrap">
+      <div class="stage-head">
+        <span>TOP-DOWN FIELD VIEW · drag the source to move it</span>
+        <span><b id="layoutLabel">5.1</b> · channels</span>
+      </div>
+      <svg id="stage" viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="floorGrad" cx="50%" cy="45%" r="70%">
+            <stop offset="0%" stop-color="#141a22"/>
+            <stop offset="70%" stop-color="#0d1116"/>
+            <stop offset="100%" stop-color="#090b0e"/>
+          </radialGradient>
+          <filter id="glow" x="-150%" y="-150%" width="400%" height="400%">
+            <feGaussianBlur stdDeviation="6" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <filter id="glowSoft" x="-150%" y="-150%" width="400%" height="400%">
+            <feGaussianBlur stdDeviation="10"/>
+          </filter>
+        </defs>
+
+        <circle cx="300" cy="300" r="260" fill="url(#floorGrad)" />
+        <g id="gridRings" stroke="rgba(77,219,255,0.10)" fill="none"></g>
+        <line x1="300" y1="44" x2="300" y2="556" stroke="rgba(255,255,255,0.04)"/>
+        <line x1="44" y1="300" x2="556" y2="300" stroke="rgba(255,255,255,0.04)"/>
+
+        <!-- radar sweep -->
+        <g id="sweepGroup" opacity="0.5">
+          <path id="sweepArc" fill="url(#sweepGrad)"/>
+        </g>
+        <radialGradient id="sweepGrad" cx="300" cy="300" r="260" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4ddbff" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#4ddbff" stop-opacity="0"/>
+        </radialGradient>
+
+        <!-- ripple rings (sound waves) -->
+        <g id="ripples"></g>
+
+        <!-- speakers -->
+        <g id="speakers"></g>
+
+        <!-- listener -->
+        <g id="listener" transform="translate(300,300)">
+          <circle r="22" fill="rgba(255,255,255,0.03)" filter="url(#glowSoft)"/>
+          <circle r="9" fill="#1a1f27" stroke="#3a4250" stroke-width="1.2"/>
+          <path d="M -7 -1 A 7 7 0 0 1 7 -1" fill="none" stroke="#4ddbff" stroke-width="1.6" stroke-linecap="round"/>
+          <circle cx="0" cy="-1" r="1.6" fill="#4ddbff"/>
+        </g>
+
+        <!-- source -->
+        <g id="source" transform="translate(420,300)" style="cursor:grab;">
+          <circle r="26" fill="rgba(255,180,84,0.10)" filter="url(#glowSoft)" id="sourceHalo"/>
+          <circle r="9" fill="#ffb454" id="sourceCore"/>
+          <circle r="9" fill="none" stroke="#ffb454" stroke-width="1" opacity="0.6"/>
+          <circle r="14" fill="none" stroke="#ffb454" stroke-width="1" opacity="0.25"/>
+        </g>
+      </svg>
+
+      <div class="readout-bar">
+        <div class="ro"><div class="ro-label">AZIMUTH</div><div class="ro-val" id="roAz">0°</div></div>
+        <div class="ro"><div class="ro-label">DISTANCE</div><div class="ro-val" id="roDist">0.0 m</div></div>
+        <div class="ro"><div class="ro-label">DOPPLER</div><div class="ro-val amber" id="roDop">0.0%</div></div>
+        <div class="ro"><div class="ro-label">LEVEL</div><div class="ro-val" id="roLvl">−∞ dB</div></div>
+      </div>
+
+      <div class="start-overlay" id="startOverlay">
+        <div class="glyph">▶</div>
+        <div>START AUDIO ENGINE</div>
+        <span class="sub">requires one click — headphones recommended for full 3D effect</span>
+      </div>
+    </section>
+
+    <!-- CONTROL PANEL -->
+    <aside class="panel">
+
+      <div class="card">
+        <h3>SOURCE</h3>
+        <div class="field">
+          <div class="field-row"><label>SIGNAL TYPE</label></div>
+          <select id="sourceType">
+            <option value="ping" selected>Sonar Ping</option>
+            <option value="tone">Sine Tone</option>
+            <option value="sweep">Sweep</option>
+            <option value="white">White Noise</option>
+            <option value="pink">Rain (Pink Noise)</option>
+            <option value="engine">Engine Rumble</option>
+            <option value="heli">Helicopter</option>
+            <option value="heartbeat">Heartbeat</option>
+            <option value="custom">Custom Audio File…</option>
+          </select>
+        </div>
+        <div class="field" id="customFileField" style="display:none;">
+          <div class="field-row"><label>AUDIO FILE</label><span class="val" id="fileNameVal">none</span></div>
+          <input type="file" id="customFile" accept="audio/*" style="padding:6px 0;">
+          <div class="field-row" style="margin-top:8px;">
+            <label>LOOP</label>
+          </div>
+          <div class="toggle-row" style="padding:0;">
+            <label>Loop playback</label>
+            <div class="switch on" id="toggleLoop"></div>
+          </div>
+        </div>
+        <div class="field" id="pitchField">
+          <div class="field-row"><label>PITCH</label><span class="val" id="pitchVal">440 Hz</span></div>
+          <input type="range" id="pitch" min="80" max="1600" value="440">
+        </div>
+        <div class="field" id="rateField">
+          <div class="field-row"><label>REPEAT RATE</label><span class="val" id="rateVal">1.2 s</span></div>
+          <input type="range" id="rate" min="3" max="30" value="12">
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" id="playBtn">▶ PLAY</button>
+          <button class="btn-ghost" id="resetBtn">↺ CENTER</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>ROOM</h3>
+        <div class="row2">
+          <div class="field">
+            <div class="field-row"><label>SIZE</label></div>
+            <select id="roomSize">
+              <option value="small">Small Booth</option>
+              <option value="medium" selected>Medium Room</option>
+              <option value="large">Large Hall</option>
+              <option value="hall">Cathedral</option>
+            </select>
+          </div>
+          <div class="field">
+            <div class="field-row"><label>SURFACE</label></div>
+            <select id="roomSurface">
+              <option value="carpet" selected>Carpet</option>
+              <option value="wood">Wood</option>
+              <option value="concrete">Concrete</option>
+              <option value="glass">Glass</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-row"><label>REVERB WET</label><span class="val" id="wetVal">35%</span></div>
+          <input type="range" id="wetMix" min="0" max="100" value="35">
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>SPEAKERS</h3>
+        <div class="field">
+          <div class="field-row"><label>CHANNEL LAYOUT</label></div>
+          <select id="layout">
+            <option value="2">Stereo (2.0)</option>
+            <option value="4">Quad (4.0)</option>
+            <option value="6" selected>Surround (5.1)</option>
+            <option value="8">Surround (7.1)</option>
+          </select>
+        </div>
+        <div class="toggle-row">
+          <label>Binaural HRTF (headphones)</label>
+          <div class="switch on" id="toggleHrtf"></div>
+        </div>
+        <div class="toggle-row">
+          <label>Doppler shift</label>
+          <div class="switch on" id="toggleDoppler"></div>
+        </div>
+        <div class="toggle-row">
+          <label>Auto-orbit source</label>
+          <div class="switch" id="toggleOrbit"></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:#ffb454"></i>source</span>
+          <span><i style="background:#4ddbff"></i>active channel</span>
+          <span><i style="background:#3a4250"></i>idle channel</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>MASTER</h3>
+        <div class="field">
+          <div class="field-row"><label>VOLUME</label><span class="val" id="volVal">70%</span></div>
+          <input type="range" id="volume" min="0" max="100" value="70">
+        </div>
+        <div class="spectrum" id="spectrum"></div>
+      </div>
+
+    </aside>
+  </div>
+
+  <div class="footnote">All audio is synthesized in-browser via Web Audio (HRTF panning + a generated impulse-response reverb) — nothing is streamed or recorded.</div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------------------------------------------------------------
+  // CONSTANTS / STATE
+  // ---------------------------------------------------------------
+  const CX = 300, CY = 300, ROOM_PX = 230; // px radius of the floor in the SVG
+  const SOUND_SPEED = 343; // m/s
+
+  const ROOM_PRESETS = {
+    small:  { meters: 3,  decay: 0.6,  decayPower: 3.0, rolloff: 2.2, wetBase: 0.18 },
+    medium: { meters: 6,  decay: 1.3,  decayPower: 2.2, rolloff: 1.3, wetBase: 0.30 },
+    large:  { meters: 12, decay: 2.4,  decayPower: 1.4, rolloff: 0.8, wetBase: 0.45 },
+    hall:   { meters: 22, decay: 3.6,  decayPower: 0.9, rolloff: 0.5, wetBase: 0.60 },
+  };
+  const SURFACE_PRESETS = {
+    carpet:   { damp: 0.92, bright: 0.35 },
+    wood:     { damp: 0.55, bright: 0.6  },
+    concrete: { damp: 0.15, bright: 0.95 },
+    glass:    { damp: 0.05, bright: 1.0  },
+  };
+  const LAYOUTS = {
+    2: [ {a:-30,n:'L'},{a:30,n:'R'} ],
+    4: [ {a:-45,n:'FL'},{a:45,n:'FR'},{a:-135,n:'RL'},{a:135,n:'RR'} ],
+    6: [ {a:-30,n:'FL'},{a:0,n:'C'},{a:30,n:'FR'},{a:-110,n:'SL'},{a:110,n:'SR'},{a:0,n:'SUB',sub:true} ],
+    8: [ {a:-30,n:'FL'},{a:0,n:'C'},{a:30,n:'FR'},{a:-90,n:'SL'},{a:90,n:'SR'},{a:-150,n:'RL'},{a:150,n:'RR'},{a:0,n:'SUB',sub:true} ],
+  };
+
+  const state = {
+    sourceType: 'ping',
+    pitch: 440,
+    rate: 1.2,
+    roomSize: 'medium',
+    roomSurface: 'carpet',
+    wet: 0.35,
+    layout: 6,
+    hrtf: true,
+    doppler: true,
+    orbit: false,
+    volume: 0.7,
+    playing: false,
+    loop: true,
+    customBuffer: null,
+    customName: 'none',
+    pos: { x: 420, y: 300 }, // px on stage, source position
+  };
+
+  // ---------------------------------------------------------------
+  // AUDIO ENGINE
+  // ---------------------------------------------------------------
+  let ctx = null;
+  let master, dryGain, wetGain, convolver, distanceFilter, panner, preGain;
+  let analyser, subAnalyser, freqAnalyser;
+  let activeNode = null;     // current oscillator / buffer source (continuous types)
+  let scheduleTimer = null;  // setTimeout handle for ping/heartbeat
+  let lfoNodes = [];         // extra nodes (lfo gains/oscillators) to clean up on stop
+
+  function buildGraph(){
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+    master = ctx.createGain();
+    master.gain.value = state.volume;
+
+    preGain = ctx.createGain();
+    preGain.gain.value = 0.9;
+
+    distanceFilter = ctx.createBiquadFilter();
+    distanceFilter.type = 'lowpass';
+    distanceFilter.frequency.value = 18000;
+
+    panner = ctx.createPanner();
+    panner.panningModel = state.hrtf ? 'HRTF' : 'equalpower';
+    panner.distanceModel = 'inverse';
+    panner.refDistance = 1;
+    panner.maxDistance = 10000;
+    panner.rolloffFactor = ROOM_PRESETS[state.roomSize].rolloff;
+    panner.coneInnerAngle = 360;
+
+    dryGain = ctx.createGain();
+    wetGain = ctx.createGain();
+    convolver = ctx.createConvolver();
+
+    preGain.connect(distanceFilter);
+    distanceFilter.connect(panner);
+    panner.connect(dryGain);
+    panner.connect(convolver);
+    convolver.connect(wetGain);
+    dryGain.connect(master);
+    wetGain.connect(master);
+    master.connect(ctx.destination);
+
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    master.connect(analyser);
+
+    subAnalyser = ctx.createAnalyser();
+    subAnalyser.fftSize = 256;
+    const subFilter = ctx.createBiquadFilter();
+    subFilter.type = 'lowpass';
+    subFilter.frequency.value = 120;
+    master.connect(subFilter);
+    subFilter.connect(subAnalyser);
+
+    freqAnalyser = ctx.createAnalyser();
+    freqAnalyser.fftSize = 64;
+    master.connect(freqAnalyser);
+
+    rebuildImpulse();
+    applyWet();
+  }
+
+  function rebuildImpulse(){
+    const room = ROOM_PRESETS[state.roomSize];
+    const surf = SURFACE_PRESETS[state.roomSurface];
+    const len = Math.max(1, Math.floor(ctx.sampleRate * room.decay));
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for(let ch=0; ch<2; ch++){
+      const data = buf.getChannelData(ch);
+      let running = 0;
+      for(let i=0;i<len;i++){
+        const t = i/len;
+        const env = Math.pow(1-t, room.decayPower);
+        let n = (Math.random()*2-1);
+        // surface "damp" smooths the noise (low-pass-ish), reducing brightness
+        running = running*surf.damp + n*(1-surf.damp);
+        const mixed = running*(1-surf.bright) + n*surf.bright;
+        data[i] = mixed * env;
+      }
+    }
+    convolver.buffer = buf;
+  }
+
+  function applyWet(){
+    const room = ROOM_PRESETS[state.roomSize];
+    const w = state.wet * (0.4 + room.wetBase);
+    wetGain.gain.value = Math.min(1, w);
+    dryGain.gain.value = 1 - Math.min(0.85, w*0.7);
+  }
+
+  function applyRolloff(){
+    panner.rolloffFactor = ROOM_PRESETS[state.roomSize].rolloff;
+  }
+
+  function applyHrtf(){
+    panner.panningModel = state.hrtf ? 'HRTF' : 'equalpower';
+  }
+
+  function setMasterVolume(){ master.gain.linearRampToValueAtTime(state.volume, ctx.currentTime+0.05); }
+
+  // ---- noise buffer helpers ----
+  function noiseBuffer(seconds, kind){
+    const n = Math.floor(ctx.sampleRate*seconds);
+    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    if(kind === 'pink'){
+      let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0;
+      for(let i=0;i<n;i++){
+        const white = Math.random()*2-1;
+        b0 = 0.99886*b0 + white*0.0555179;
+        b1 = 0.99332*b1 + white*0.0750759;
+        b2 = 0.96900*b2 + white*0.1538520;
+        b3 = 0.86650*b3 + white*0.3104856;
+        b4 = 0.55000*b4 + white*0.5329522;
+        b5 = -0.7616*b5 - white*0.0168980;
+        const pink = b0+b1+b2+b3+b4+b5+b6+white*0.5362;
+        b6 = white*0.115926;
+        d[i] = pink*0.11;
+      }
+    } else {
+      for(let i=0;i<n;i++) d[i] = Math.random()*2-1;
+    }
+    return buf;
+  }
+
+  function clearActive(){
+    if(scheduleTimer){ clearTimeout(scheduleTimer); scheduleTimer = null; }
+    if(activeNode){ try{ activeNode.stop(); }catch(e){} try{ activeNode.disconnect(); }catch(e){} activeNode=null; }
+    lfoNodes.forEach(n=>{ try{n.stop&&n.stop();}catch(e){} try{n.disconnect();}catch(e){} });
+    lfoNodes = [];
+  }
+
+  function startSource(){
+    if(!ctx) return;
+    clearActive();
+    const t = state.sourceType;
+
+    if(t === 'tone'){
+      const osc = ctx.createOscillator();
+      osc.type='sine'; osc.frequency.value = state.pitch;
+      osc.connect(preGain); osc.start();
+      activeNode = osc;
+    }
+    else if(t === 'sweep'){
+      const osc = ctx.createOscillator();
+      osc.type='sine'; osc.frequency.value = 100;
+      osc.connect(preGain); osc.start();
+      activeNode = osc;
+      scheduleSweep(osc);
+    }
+    else if(t === 'white' || t === 'pink'){
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer(2, t); src.loop = true;
+      const g = ctx.createGain(); g.gain.value = t==='pink' ? 1.4 : 0.5;
+      src.connect(g); g.connect(preGain);
+      if(t==='pink'){
+        // gentle rain flutter
+        const lfo = ctx.createOscillator(); lfo.frequency.value = 1.4;
+        const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.15;
+        lfo.connect(lfoGain); lfoGain.connect(g.gain);
+        lfo.start(); lfoNodes.push(lfo);
+      }
+      src.start();
+      activeNode = src;
+    }
+    else if(t === 'engine'){
+      const osc = ctx.createOscillator(); osc.type='sawtooth'; osc.frequency.value = 70;
+      const osc2 = ctx.createOscillator(); osc2.type='sawtooth'; osc2.frequency.value = 71.5;
+      const lp = ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value = 500;
+      const g = ctx.createGain(); g.gain.value = 0.6;
+      const tremolo = ctx.createOscillator(); tremolo.frequency.value = 11;
+      const tremGain = ctx.createGain(); tremGain.gain.value = 0.12;
+      tremolo.connect(tremGain); tremGain.connect(g.gain);
+      osc.connect(lp); osc2.connect(lp); lp.connect(g); g.connect(preGain);
+      osc.start(); osc2.start(); tremolo.start();
+      activeNode = osc;
+      lfoNodes.push(osc2, tremolo);
+    }
+    else if(t === 'heli'){
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer(2,'white'); src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=300; bp.Q.value=0.8;
+      const g = ctx.createGain(); g.gain.value = 0.0;
+      const chop = ctx.createOscillator(); chop.type='square'; chop.frequency.value = 9;
+      const chopGain = ctx.createGain(); chopGain.gain.value = 0.5;
+      chop.connect(chopGain); chopGain.connect(g.gain);
+      g.gain.value = 0.5;
+      src.connect(bp); bp.connect(g); g.connect(preGain);
+      const rumble = ctx.createOscillator(); rumble.type='sawtooth'; rumble.frequency.value = 50;
+      const rumbleGain = ctx.createGain(); rumbleGain.gain.value = 0.25;
+      rumble.connect(rumbleGain); rumbleGain.connect(preGain);
+      src.start(); chop.start(); rumble.start();
+      activeNode = src;
+      lfoNodes.push(chop, rumble);
+    }
+    else if(t === 'ping'){
+      schedulePing();
+    }
+    else if(t === 'heartbeat'){
+      scheduleHeartbeat();
+    }
+    else if(t === 'custom'){
+      if(!state.customBuffer){ activeNode = null; return; }
+      const src = ctx.createBufferSource();
+      src.buffer = state.customBuffer;
+      src.loop = state.loop;
+      src.connect(preGain);
+      src.start();
+      activeNode = src;
+      if(!state.loop){
+        src.onended = ()=>{
+          if(activeNode===src){ activeNode=null; state.playing=false; playBtn.textContent='▶ PLAY'; }
+        };
+      }
+    }
+  }
+
+  function scheduleSweep(osc){
+    let dir = 1, f = 100;
+    function tick(){
+      if(!activeNode) return;
+      f += dir*40;
+      if(f>1800){ f=1800; dir=-1; } if(f<80){ f=80; dir=1; }
+      try{ osc.frequency.setTargetAtTime(f, ctx.currentTime, 0.08); }catch(e){}
+      scheduleTimer = setTimeout(tick, 80);
+    }
+    tick();
+  }
+
+  function pingBurst(freq, dur, amp){
+    const osc = ctx.createOscillator(); osc.type='sine'; osc.frequency.value = freq;
+    const env = ctx.createGain(); env.gain.value = 0;
+    osc.connect(env); env.connect(preGain);
+    const now = ctx.currentTime;
+    env.gain.linearRampToValueAtTime(amp, now+0.006);
+    env.gain.exponentialRampToValueAtTime(0.0008, now+dur);
+    osc.start(now); osc.stop(now+dur+0.05);
+    spawnRipple(1);
+  }
+
+  function schedulePing(){
+    pingBurst(state.pitch, 0.45, 0.9);
+    scheduleTimer = setTimeout(schedulePing, state.rate*1000);
+  }
+
+  function scheduleHeartbeat(){
+    pingBurst(Math.max(50, state.pitch*0.18), 0.16, 1.0);
+    scheduleTimer = setTimeout(()=>{
+      pingBurst(Math.max(40, state.pitch*0.14), 0.20, 0.8);
+      scheduleTimer = setTimeout(scheduleHeartbeat, state.rate*1000*0.6);
+    }, 180);
+  }
+
+  function updatePitchLive(){
+    if(state.sourceType==='tone' && activeNode && activeNode.frequency){
+      activeNode.frequency.setTargetAtTime(state.pitch, ctx.currentTime, 0.05);
+    }
+  }
+
+  function stopSource(){
+    clearActive();
+  }
+
+  // ---------------------------------------------------------------
+  // PANNER / DOPPLER POSITION UPDATES
+  // ---------------------------------------------------------------
+  let lastPos = null, lastT = 0, dopplerPct = 0;
+
+  function pxToMeters(px, py){
+    const room = ROOM_PRESETS[state.roomSize];
+    const nx = (px-CX)/ROOM_PX, ny=(py-CY)/ROOM_PX;
+    return { x: nx*room.meters, z: ny*room.meters, nx, ny };
+  }
+
+  function updateAudioPosition(){
+    if(!ctx) return;
+    const m = pxToMeters(state.pos.x, state.pos.y);
+    panner.positionX.setTargetAtTime(m.x, ctx.currentTime, 0.01);
+    panner.positionY.setTargetAtTime(0, ctx.currentTime, 0.01);
+    panner.positionZ.setTargetAtTime(m.z, ctx.currentTime, 0.01);
+
+    const now = performance.now();
+    if(lastPos && lastT){
+      const dt = (now-lastT)/1000;
+      if(dt > 0.001){
+        const dx=(m.x-lastPos.x), dz=(m.z-lastPos.z);
+        const dist = Math.hypot(m.x,m.z) || 0.0001;
+        const radial = (dx*(m.x)/dist + dz*(m.z)/dist) / dt; // m/s, +away from listener
+        if(state.doppler){
+          const shift = SOUND_SPEED / (SOUND_SPEED + radial);
+          dopplerPct = (shift-1)*100;
+          const cents = 1200*Math.log2(Math.min(2,Math.max(0.5,shift)));
+          if(activeNode && activeNode.detune){
+            activeNode.detune.setTargetAtTime(Math.max(-1200,Math.min(1200,cents)), ctx.currentTime, 0.05);
+          } else if(activeNode && activeNode.playbackRate){
+            activeNode.playbackRate.setTargetAtTime(Math.min(2,Math.max(0.5,shift)), ctx.currentTime, 0.05);
+          }
+        } else {
+          dopplerPct = 0;
+        }
+      }
+    }
+    lastPos = m; lastT = now;
+  }
+
+  // ---------------------------------------------------------------
+  // SVG SCENE BUILD
+  // ---------------------------------------------------------------
+  const svgNS = "http://www.w3.org/2000/svg";
+  const $ = id => document.getElementById(id);
+  const speakersG = $('speakers');
+  const ripplesG = $('ripples');
+  const gridRingsG = $('gridRings');
+
+  function el(tag, attrs){
+    const e = document.createElementNS(svgNS, tag);
+    for(const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  // background grid rings
+  [70,130,190,250].forEach(r=>{
+    gridRingsG.appendChild(el('circle',{cx:CX,cy:CY,r:r}));
+  });
+
+  let speakerEls = [];
+  function buildSpeakers(){
+    speakersG.innerHTML = '';
+    speakerEls = [];
+    const list = LAYOUTS[state.layout];
+    const labelMap = {2:'2.0', 4:'4.0', 6:'5.1', 8:'7.1'};
+    $('layoutLabel').textContent = labelMap[state.layout] || state.layout;
+    list.forEach(sp=>{
+      const rad = sp.sub ? 0.18*ROOM_PX : ROOM_PX*0.92;
+      const ang = (sp.a)*Math.PI/180;
+      const x = CX + Math.sin(ang)*rad;
+      const y = CY - Math.cos(ang)*rad;
+      const g = el('g', {transform:`translate(${x},${y}) rotate(${sp.a})`});
+      const halo = el('circle', {r: sp.sub?20:16, class:'halo', fill:'rgba(77,219,255,0.16)', filter:'url(#glowSoft)'});
+      const cab = el('rect', {x:-9,y:-12,width:18,height:24,rx:3, fill:'#1a1f27', stroke:'#3a4250','stroke-width':1});
+      const driver = el('circle', {class:'driver', cx:0, cy:-2, r: sp.sub?7:5.5, fill:'#3a4250'});
+      g.appendChild(halo); g.appendChild(cab); g.appendChild(driver);
+      const label = el('text', {x:0, y: sp.sub?34:30, 'text-anchor':'middle', fill:'#647080', 'font-size':9, 'font-family':'inherit', transform:`rotate(${-sp.a})`});
+      label.textContent = sp.n;
+      g.appendChild(label);
+      speakersG.appendChild(g);
+      speakerEls.push({ meta:sp, halo, driver });
+    });
+  }
+  buildSpeakers();
+
+  // field gain law (raised-cosine) — how much energy each speaker carries
+  function speakerGains(sourceAngleDeg, list){
+    const k = 3.2;
+    const gains = list.map(sp=>{
+      if(sp.sub) return 0; // handled separately via low-freq energy
+      let diff = Math.abs(sourceAngleDeg - sp.a);
+      if(diff>180) diff = 360-diff;
+      const w = Math.cos(diff*Math.PI/180);
+      return w>0 ? Math.pow((w+1)/2, k) : 0;
+    });
+    return gains;
+  }
+
+  // ---------------------------------------------------------------
+  // RIPPLES
+  // ---------------------------------------------------------------
+  let ripples = [];
+  function spawnRipple(strength){
+    ripples.push({ x: state.pos.x, y: state.pos.y, r: 10, alpha: 0.85*Math.min(1,0.4+strength), born:performance.now() });
+    if(ripples.length>14) ripples.shift();
+  }
+  let lastAmbientSpawn = 0;
+  function maybeSpawnAmbient(rms){
+    const now = performance.now();
+    if(rms>0.04 && now-lastAmbientSpawn>140){
+      spawnRipple(Math.min(1,rms*3));
+      lastAmbientSpawn = now;
+    }
+  }
+
+  function renderRipples(dt, ampBoost){
+    ripplesG.innerHTML='';
+    ripples = ripples.filter(rp=>rp.alpha>0.01 && rp.r<260);
+    ripples.forEach(rp=>{
+      rp.r += (60+ampBoost*180)*dt;
+      rp.alpha *= Math.pow(0.4, dt);
+      const c = el('circle', {
+        cx: rp.x, cy: rp.y, r: Math.max(1,rp.r),
+        fill:'none', stroke:'#ffb454',
+        'stroke-width': 1.4, opacity: Math.max(0,rp.alpha)
+      });
+      ripplesG.appendChild(c);
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // DRAG INTERACTION
+  // ---------------------------------------------------------------
+  const stageSvg = $('stage');
+  const sourceG = $('source');
+  let dragging = false;
+
+  function svgPoint(evt){
+    const rect = stageSvg.getBoundingClientRect();
+    const vb = stageSvg.viewBox.baseVal;
+    const x = (evt.clientX-rect.left)/rect.width*vb.width;
+    const y = (evt.clientY-rect.top)/rect.height*vb.height;
+    return {x,y};
+  }
+  function clampToRoom(x,y){
+    const dx=x-CX, dy=y-CY, d=Math.hypot(dx,dy);
+    const max = ROOM_PX*0.97;
+    if(d>max){ const s=max/d; return {x:CX+dx*s, y:CY+dy*s}; }
+    return {x,y};
+  }
+  function pointerDown(evt){
+    dragging = true; state.orbit=false; orbitSwitch.classList.remove('on');
+    stageSvg.classList.add('dragging');
+    movePointer(evt);
+  }
+  function movePointer(evt){
+    if(!dragging) return;
+    const p = svgPoint(evt.touches? evt.touches[0]: evt);
+    const c = clampToRoom(p.x,p.y);
+    state.pos = c;
+  }
+  function pointerUp(){ dragging=false; stageSvg.classList.remove('dragging'); }
+
+  sourceG.addEventListener('pointerdown', pointerDown);
+  stageSvg.addEventListener('pointerdown', pointerDown);
+  window.addEventListener('pointermove', movePointer);
+  window.addEventListener('pointerup', pointerUp);
+
+  // ---------------------------------------------------------------
+  // AUTO ORBIT
+  // ---------------------------------------------------------------
+  let orbitAngle = 0;
+  function tickOrbit(dt){
+    if(!state.orbit) return;
+    orbitAngle += dt*0.6;
+    const r = ROOM_PX*0.74;
+    state.pos = { x: CX+Math.sin(orbitAngle)*r, y: CY-Math.cos(orbitAngle)*r };
+  }
+
+  // ---------------------------------------------------------------
+  // MAIN RENDER LOOP
+  // ---------------------------------------------------------------
+  const timeData = new Uint8Array(256);
+  const subData = new Uint8Array(256);
+  const freqData = new Uint8Array(32);
+  const spectrumEl = $('spectrum');
+  for(let i=0;i<32;i++) spectrumEl.appendChild(document.createElement('i'));
+
+  let lastFrame = performance.now();
+  function rms(arr){
+    let sum=0;
+    for(let i=0;i<arr.length;i++){ const v=(arr[i]-128)/128; sum+=v*v; }
+    return Math.sqrt(sum/arr.length);
+  }
+
+  function frame(){
+    requestAnimationFrame(frame);
+    const now = performance.now();
+    const dt = Math.min(0.05,(now-lastFrame)/1000);
+    lastFrame = now;
+
+    tickOrbit(dt);
+    updateAudioPosition();
+
+    // sweep rotation (decorative radar look, slow + steady)
+    sweepAngle += dt*22;
+    const sweepRad = (sweepAngle%360)*Math.PI/180;
+    const sx = CX+Math.sin(sweepRad)*ROOM_PX, sy = CY-Math.cos(sweepRad)*ROOM_PX;
+    const sx2 = CX+Math.sin(sweepRad+0.5)*ROOM_PX, sy2 = CY-Math.cos(sweepRad+0.5)*ROOM_PX;
+    $('sweepArc').setAttribute('d', `M${CX},${CY} L${sx},${sy} A${ROOM_PX},${ROOM_PX} 0 0 1 ${sx2},${sy2} Z`);
+
+    let ampLevel = 0, subLevel = 0;
+    if(ctx && analyser){
+      analyser.getByteTimeDomainData(timeData);
+      subAnalyser.getByteTimeDomainData(subData);
+      freqAnalyser.getByteFrequencyData(freqData);
+      ampLevel = rms(timeData);
+      subLevel = rms(subData);
+      maybeSpawnAmbient(ampLevel);
+
+      // spectrum bars
+      const bars = spectrumEl.children;
+      for(let i=0;i<bars.length;i++){
+        const v = freqData[i]/255;
+        bars[i].style.height = Math.max(2, v*34)+'px';
+      }
+
+      const dbApprox = ampLevel>0.0008 ? (20*Math.log10(ampLevel)).toFixed(1)+' dB' : '−∞ dB';
+      $('roLvl').textContent = dbApprox;
+    }
+
+    renderRipples(dt, ampLevel);
+
+    // update source dot position
+    sourceG.setAttribute('transform', `translate(${state.pos.x},${state.pos.y})`);
+    $('sourceHalo').setAttribute('r', 18+ampLevel*60);
+    $('sourceHalo').setAttribute('opacity', 0.5+ampLevel*0.5);
+
+    // compute azimuth/distance for readouts + speaker gains
+    const dx = state.pos.x-CX, dy = state.pos.y-CY;
+    const distPx = Math.hypot(dx,dy);
+    const azDeg = Math.atan2(dx,-dy)*180/Math.PI;
+    const room = ROOM_PRESETS[state.roomSize];
+    const distM = (distPx/ROOM_PX)*room.meters;
+    $('roAz').textContent = Math.round(azDeg)+'°';
+    $('roDist').textContent = distM.toFixed(1)+' m';
+    $('roDop').textContent = (dopplerPct>=0?'+':'')+dopplerPct.toFixed(1)+'%';
+
+    const list = LAYOUTS[state.layout];
+    const gains = speakerGains(azDeg, list);
+    speakerEls.forEach((spEl,i)=>{
+      const meta = list[i];
+      let g;
+      if(meta.sub){
+        g = subLevel*3.2;
+      } else {
+        g = gains[i]*ampLevel*2.6;
+      }
+      g = Math.min(1,g);
+      const scale = 1+g*0.55;
+      spEl.driver.setAttribute('r', (meta.sub?7:5.5)*scale);
+      spEl.driver.setAttribute('fill', g>0.05 ? mixColor(g) : '#3a4250');
+      spEl.halo.setAttribute('opacity', 0.12+g*0.6);
+      spEl.halo.setAttribute('r', (meta.sub?20:16)*(1+g*0.7));
+    });
+
+    if(ctx) updatePitchLive();
+  }
+  let sweepAngle = 0;
+
+  function mixColor(g){
+    // interpolate from dim cyan to bright cyan/white based on gain
+    const c1=[58,66,80], c2=[77,219,255];
+    const r=Math.round(c1[0]+(c2[0]-c1[0])*g);
+    const gg=Math.round(c1[1]+(c2[1]-c1[1])*g);
+    const b=Math.round(c1[2]+(c2[2]-c1[2])*g);
+    return `rgb(${r},${gg},${b})`;
+  }
+
+  requestAnimationFrame(frame);
+
+  // ---------------------------------------------------------------
+  // UI WIRING
+  // ---------------------------------------------------------------
+  const startOverlay = $('startOverlay');
+  const statusEl = $('ctxStatus');
+  const statusText = $('statusText');
+  const playBtn = $('playBtn');
+  const orbitSwitch = $('toggleOrbit');
+
+  startOverlay.addEventListener('click', ()=>{
+    buildGraph();
+    startOverlay.classList.add('hidden');
+    statusEl.classList.add('live');
+    statusText.textContent = 'ENGINE LIVE';
+  });
+
+  function bindSwitch(id, key, onToggle){
+    const node = $(id);
+    node.addEventListener('click', ()=>{
+      state[key] = !state[key];
+      node.classList.toggle('on', state[key]);
+      onToggle && onToggle();
+    });
+  }
+  bindSwitch('toggleHrtf','hrtf', ()=>{ if(ctx) applyHrtf(); });
+  bindSwitch('toggleDoppler','doppler');
+  bindSwitch('toggleOrbit','orbit', ()=>{ lastPos=null; });
+
+  $('sourceType').addEventListener('change', e=>{
+    state.sourceType = e.target.value;
+    const isCustom = state.sourceType === 'custom';
+    const isScheduled = state.sourceType === 'ping' || state.sourceType === 'heartbeat';
+    $('customFileField').style.display = isCustom ? 'block' : 'none';
+    $('pitchField').style.display = (isCustom) ? 'none' : 'block';
+    $('rateField').style.display = isScheduled ? 'block' : 'none';
+    if(isCustom && !state.customBuffer){ state.playing = false; playBtn.textContent = '▶ PLAY'; }
+    if(state.playing && ctx) startSource();
+  });
+
+  bindSwitch('toggleLoop','loop', ()=>{
+    if(activeNode && activeNode.loop !== undefined) activeNode.loop = state.loop;
+  });
+
+  $('customFile').addEventListener('change', async (e)=>{
+    const file = e.target.files[0];
+    if(!file) return;
+    $('fileNameVal').textContent = file.name.length>22 ? file.name.slice(0,20)+'…' : file.name;
+    if(!ctx){
+      buildGraph();
+      startOverlay.classList.add('hidden');
+      statusEl.classList.add('live');
+      statusText.textContent = 'ENGINE LIVE';
+    }
+    try{
+      const arrayBuf = await file.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arrayBuf);
+      state.customBuffer = decoded;
+      $('fileNameVal').textContent = (file.name.length>22 ? file.name.slice(0,20)+'…' : file.name) + ' · ' + decoded.duration.toFixed(1)+'s';
+      if(state.sourceType==='custom' && state.playing) startSource();
+    }catch(err){
+      $('fileNameVal').textContent = 'could not decode file';
+    }
+  });
+  $('pitch').addEventListener('input', e=>{
+    state.pitch = +e.target.value;
+    $('pitchVal').textContent = state.pitch+' Hz';
+  });
+  $('rate').addEventListener('input', e=>{
+    state.rate = (+e.target.value)/10;
+    $('rateVal').textContent = state.rate.toFixed(1)+' s';
+  });
+  $('roomSize').addEventListener('change', e=>{
+    state.roomSize = e.target.value;
+    if(ctx){ rebuildImpulse(); applyWet(); applyRolloff(); }
+  });
+  $('roomSurface').addEventListener('change', e=>{
+    state.roomSurface = e.target.value;
+    if(ctx) rebuildImpulse();
+  });
+  $('wetMix').addEventListener('input', e=>{
+    state.wet = (+e.target.value)/100;
+    $('wetVal').textContent = e.target.value+'%';
+    if(ctx) applyWet();
+  });
+  $('layout').addEventListener('change', e=>{
+    state.layout = +e.target.value;
+    buildSpeakers();
+  });
+  $('volume').addEventListener('input', e=>{
+    state.volume = (+e.target.value)/100;
+    $('volVal').textContent = e.target.value+'%';
+    if(ctx) setMasterVolume();
+  });
+  $('resetBtn').addEventListener('click', ()=>{
+    state.pos = {x: CX+ROOM_PX*0.55, y: CY};
+    lastPos = null;
+  });
+  playBtn.addEventListener('click', ()=>{
+    if(!ctx){ // auto-start engine if user jumps straight to play
+      buildGraph();
+      startOverlay.classList.add('hidden');
+      statusEl.classList.add('live');
+      statusText.textContent = 'ENGINE LIVE';
+    }
+    state.playing = !state.playing;
+    if(state.playing){
+      startSource();
+      playBtn.textContent = '■ STOP';
+    } else {
+      stopSource();
+      playBtn.textContent = '▶ PLAY';
+    }
+  });
+
+})();
+</script>
+</body>
+</html>
